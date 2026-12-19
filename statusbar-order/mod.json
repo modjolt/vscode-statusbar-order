@@ -1,0 +1,107 @@
+{
+  "apexMod": 2,
+  "minEngine": "0.1.0",
+  "madeWith": "0.4.0-rc.6",
+  "id": "statusbar-order",
+  "title": "Rearrange the status bar: drag an item to another place, on its side or to…",
+  "app": "microsoft/vscode",
+  "upstream": "https://github.com/microsoft/vscode",
+  "base": {
+    "ref": "1.151.0",
+    "sha": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97"
+  },
+  "requires": [],
+  "checks": [
+    {
+      "name": "setting",
+      "run": "node \"$MODJOLT_CHECKS/statusbar-order.mjs\" setting",
+      "timeout": 300
+    },
+    {
+      "name": "drag",
+      "run": "node \"$MODJOLT_CHECKS/statusbar-order.mjs\" drag",
+      "timeout": 300
+    },
+    {
+      "name": "stock-unchanged",
+      "run": "node \"$MODJOLT_CHECKS/statusbar-order.mjs\" stock",
+      "timeout": 300
+    }
+  ],
+  "files": [
+    "src/vs/workbench/browser/parts/statusbar/media/statusbarpart.css",
+    "src/vs/workbench/browser/parts/statusbar/statusbarPart.ts",
+    "src/vs/workbench/browser/workbench.contribution.ts"
+  ],
+  "guards": [
+    "stock-unchanged"
+  ],
+  "evidence": {
+    "state": "verified",
+    "proven": [
+      "setting",
+      "drag"
+    ],
+    "guards": [
+      "stock-unchanged"
+    ],
+    "on": {
+      "version": "1.151.0",
+      "commit": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97",
+      "os": "darwin-arm64",
+      "osVersion": "27.3",
+      "node": "24.22.3",
+      "date": "2026-12-19"
+    },
+    "record": {
+      "status": "verified",
+      "state": "verified",
+      "ref": "1.151.0",
+      "commit": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97",
+      "content": "d707603c84f40ce27706b4432299b3692b86e2f8f290abbe2dba2b21579cde5c",
+      "refKind": "tag",
+      "env": {
+        "os": "darwin",
+        "arch": "arm64",
+        "where": "host",
+        "osVersion": "27.3"
+      },
+      "checks": [
+        {
+          "name": "setting",
+          "role": "proof",
+          "result": "pass"
+        },
+        {
+          "name": "drag",
+          "role": "proof",
+          "result": "pass"
+        },
+        {
+          "name": "stock-unchanged",
+          "role": "guard",
+          "result": "pass"
+        }
+      ],
+      "date": "2026-12-19",
+      "exact": true
+    }
+  },
+  "setup": {
+    "install": "mkdir -p .build/bin && corepack enable --install-directory .build/bin pnpm && PATH=\"$PWD/.build/bin:$PATH\" pnpm install --frozen-lockfile",
+    "test": "npm test",
+    "hints": [],
+    "build": "mkdir -p .build/bin && corepack enable --install-directory .build/bin pnpm && PATH=\"$PWD/.build/bin:$PATH\" node build/next/build-fast.ts"
+  },
+  "hash": "d707603c84f40ce27706b4432299b3692b86e2f8f290abbe2dba2b21579cde5c",
+  "listing": {
+    "description": "Rearrange the status bar: drag an item to another place, on its side or to…, for microsoft/vscode 1.151.0. Community mod. Not reviewed by ModJolt. Runs on macOS. Linux not recorded.",
+    "topics": [
+      "vibe-modding",
+      "modjolt-mod",
+      "vscode-mod",
+      "vscode",
+      "javascript"
+    ]
+  }
+}

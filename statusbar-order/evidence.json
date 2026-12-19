@@ -1,0 +1,16 @@
+{
+  "note": "Selected by the author for this page. A selection is not an approval: publishing needs the person's own approval of the exact plan, in their own terminal.",
+  "approved": [
+    {
+      "file": "evidence/statusbar-order.png",
+      "alt": "The VS Code status bar three times: the cursor position on the right; the same item being dragged, with a blue line next to the problems count on the left; the cursor position dropped next to the prob",
+      "approved": true,
+      "size": 67664,
+      "sha256": "f1a44731269aa3b31507d7c2c79cb70782342125bbf64a63b1119523ff43bea3",
+      "record": {
+        "content": "6d22fefb609a98ea1830cf3b5f8c0a6dae2363961bf622363b05bb876d9dcdab",
+        "date": "2026-12-19"
+      }
+    }
+  ]
+}

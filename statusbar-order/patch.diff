@@ -1,0 +1,245 @@
+diff --git a/src/vs/workbench/browser/parts/statusbar/media/statusbarpart.css b/src/vs/workbench/browser/parts/statusbar/media/statusbarpart.css
+index f520f64d52d18bdb43c82e7414e31deed0b5d562..1659b1950272006532ecd72fe2042da8a7a80a0b 100644
+--- a/src/vs/workbench/browser/parts/statusbar/media/statusbarpart.css
++++ b/src/vs/workbench/browser/parts/statusbar/media/statusbarpart.css
+@@ -246,3 +246,24 @@
+ 	color: var(--vscode-statusBarItem-offlineHoverForeground);
+ 	background-color: var(--vscode-statusBarItem-offlineHoverBackground) !important;
+ }
++
++/* workbench.statusBar.itemOrder: an item dragged to another place */
++.monaco-workbench .part.statusbar.dragging-item {
++	position: relative;
++	cursor: grabbing;
++}
++
++.monaco-workbench .part.statusbar > .items-container > .statusbar-item.dragging {
++	opacity: 0.5;
++}
++
++.monaco-workbench .part.statusbar > .statusbar-drop-marker {
++	position: absolute;
++	top: 2px;
++	bottom: 2px;
++	width: 2px;
++	margin-left: -1px;
++	background-color: var(--vscode-focusBorder);
++	pointer-events: none;
++	z-index: 1;
++}
+diff --git a/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts b/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts
+index e4923304c8c9b5b566d89e0e3b16f1896e8fb636..f81ec6b31650e2f4f832a9a0a3fe7e74283015b4 100644
+--- a/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts
++++ b/src/vs/workbench/browser/parts/statusbar/statusbarPart.ts
+@@ -20,7 +20,7 @@ import { EventHelper, addDisposableListener, EventType, clearNode, getWindow, is
+ import { createStyleSheet } from '../../../../base/browser/domStylesheets.js';
+ import { IStorageService } from '../../../../platform/storage/common/storage.js';
+ import { ActivityBarPosition, Parts, IWorkbenchLayoutService, LayoutSettings } from '../../../services/layout/browser/layoutService.js';
+-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
++import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+ import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+ import { equals } from '../../../../base/common/arrays.js';
+ import { StandardMouseEvent } from '../../../../base/browser/mouseEvent.js';
+@@ -40,6 +40,15 @@ import { isManagedHoverTooltipHTMLElement, isManagedHoverTooltipMarkdownString }
+ import { IHostService } from '../../../services/host/browser/host.js';
+ import { CodeWindow, mainWindow } from '../../../../base/browser/window.js';
+ 
++
++/** Where status bar items show: `{ "left": [ids], "right": [ids] }`, each list in the order it shows from left to right. Items not listed keep their place. */
++const STATUSBAR_ITEM_ORDER = 'workbench.statusBar.itemOrder';
++
++interface IStatusbarItemOrder {
++	readonly left?: readonly string[];
++	readonly right?: readonly string[];
++}
++
+ export interface IStatusbarEntryContainer extends IDisposable {
+ 
+ 	/**
+@@ -242,6 +251,10 @@ class StatusbarPart extends Part implements IStatusbarEntryContainer {
+ 			if (e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_LOCATION)) {
+ 				this.updateActivityBarPositionClass();
+ 			}
++			if (e.affectsConfiguration(STATUSBAR_ITEM_ORDER) && this.leftItemsContainer) {
++				this.applyItemOrder();
++				this.updateCompactEntries();
++			}
+ 			// Signal changes to the main status bar's Modern UI size constraint.
+ 			if (this.getId() === Parts.STATUSBAR_PART && (e.affectsConfiguration(LayoutSettings.MODERN_UI) || e.affectsConfiguration(LayoutSettings.MODERN_UI_DENSITY))) {
+ 				this._onDidChange.fire(undefined);
+@@ -478,6 +491,9 @@ class StatusbarPart extends Part implements IStatusbarEntryContainer {
+ 		this.rightItemsContainer = $('.right-items.items-container');
+ 		this.element.appendChild(this.rightItemsContainer);
+ 
++		// Items can be dragged to another place, on either side
++		this.registerItemDrag();
++
+ 		// Context menu support
+ 		this._register(addDisposableListener(parent, EventType.CONTEXT_MENU, e => this.showContextMenu(e)));
+ 		this._register(Gesture.addTarget(parent));
+@@ -521,6 +537,9 @@ class StatusbarPart extends Part implements IStatusbarEntryContainer {
+ 			target.appendChild(entry.container);
+ 		}
+ 
++		// The order the user chose
++		this.applyItemOrder();
++
+ 		// Update compact entries
+ 		this.updateCompactEntries();
+ 	}
+@@ -541,10 +560,121 @@ class StatusbarPart extends Part implements IStatusbarEntryContainer {
+ 			target.insertBefore(entry.container, entries[index + 1].container); // insert before next element otherwise
+ 		}
+ 
++		// The order the user chose
++		this.applyItemOrder();
++
+ 		// Update compact entries
+ 		this.updateCompactEntries();
+ 	}
+ 
++	private getItemOrder(): IStatusbarItemOrder {
++		const value = this.configurationService.getValue<IStatusbarItemOrder>(STATUSBAR_ITEM_ORDER);
++		const ids = (list: unknown) => Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [];
++		return value && typeof value === 'object' ? { left: ids(value.left), right: ids(value.right) } : {};
++	}
++
++	/** Puts items listed in `workbench.statusBar.itemOrder` on their side, in their order: listed items gather at the outer edge of their side, the others keep their place. */
++	private applyItemOrder(): void {
++		const leftItemsContainer = this.leftItemsContainer;
++		const rightItemsContainer = this.rightItemsContainer;
++		if (!leftItemsContainer || !rightItemsContainer) {
++			return;
++		}
++		const { left = [], right = [] } = this.getItemOrder();
++		for (const entry of this.viewModel.entries) {
++			const leftIndex = left.indexOf(entry.id);
++			const rightIndex = leftIndex === -1 ? right.indexOf(entry.id) : -1;
++			const alignment = leftIndex !== -1 ? StatusbarAlignment.LEFT : rightIndex !== -1 ? StatusbarAlignment.RIGHT : entry.alignment;
++			const target = alignment === StatusbarAlignment.LEFT ? leftItemsContainer : rightItemsContainer;
++			if (entry.container.parentElement !== target) {
++				target.appendChild(entry.container);
++			}
++			entry.container.classList.toggle('left', alignment === StatusbarAlignment.LEFT);
++			entry.container.classList.toggle('right', alignment === StatusbarAlignment.RIGHT);
++			// the right side lays out from the right edge (row-reverse): the smallest order is the rightmost
++			entry.container.style.order = leftIndex !== -1 ? String(leftIndex - 1000) : rightIndex !== -1 ? String(right.length - 1 - rightIndex - 1000) : '';
++		}
++	}
++
++	/** Dragging an item with the mouse moves it, on its side or to the other one, and remembers the order in `workbench.statusBar.itemOrder`. */
++	private registerItemDrag(): void {
++		const element = this.element;
++		this._register(addDisposableListener(element, EventType.MOUSE_DOWN, (e: MouseEvent) => {
++			if (e.button !== 0 || !isHTMLElement(e.target)) {
++				return;
++			}
++			const item = e.target.closest<HTMLElement>('.statusbar-item');
++			const entry = item ? this.viewModel.findEntry(item) : undefined;
++			if (!item || !entry) {
++				return;
++			}
++			const targetWindow = getWindow(element);
++			const startX = e.clientX;
++			let dragging = false;
++			const drag = new DisposableStore();
++			const marker = $('.statusbar-drop-marker');
++			drag.add(toDisposable(() => {
++				marker.remove();
++				item.classList.remove('dragging');
++				element.classList.remove('dragging-item');
++			}));
++			drag.add(addDisposableListener(targetWindow, EventType.MOUSE_MOVE, (m: MouseEvent) => {
++				if (!dragging && Math.abs(m.clientX - startX) < 6) {
++					return;
++				}
++				if (!dragging) {
++					dragging = true;
++					item.classList.add('dragging');
++					element.classList.add('dragging-item');
++					element.appendChild(marker);
++				}
++				const drop = this.getItemDrop(entry.id, m.clientX);
++				marker.style.left = `${drop.markerX - element.getBoundingClientRect().left}px`;
++			}, true));
++			drag.add(addDisposableListener(targetWindow, EventType.MOUSE_UP, (u: MouseEvent) => {
++				drag.dispose();
++				if (!dragging) {
++					return;
++				}
++				// the click that follows the drag does not run the item's command
++				const suppressClick = addDisposableListener(targetWindow, EventType.CLICK, click => EventHelper.stop(click, true), true);
++				targetWindow.setTimeout(() => suppressClick.dispose());
++				const drop = this.getItemDrop(entry.id, u.clientX);
++				this.configurationService.updateValue(STATUSBAR_ITEM_ORDER, { left: drop.left, right: drop.right }, ConfigurationTarget.USER);
++			}, true));
++		}));
++	}
++
++	/** The order of the visible items, left to right on each side, with the dragged item placed where the pointer is. */
++	private getItemDrop(id: string, x: number): { left: string[]; right: string[]; markerX: number } {
++		const leftItemsContainer = assertReturnsDefined(this.leftItemsContainer);
++		const rightItemsContainer = assertReturnsDefined(this.rightItemsContainer);
++		const visible = (container: HTMLElement) => {
++			const items: { id: string; rect: DOMRect }[] = [];
++			for (const child of Array.from(container.children)) {
++				const entry = isHTMLElement(child) ? this.viewModel.findEntry(child) : undefined;
++				const rect = child.getBoundingClientRect();
++				if (entry && entry.id !== id && rect.width > 0 && !items.some(item => item.id === entry.id)) {
++					items.push({ id: entry.id, rect });
++				}
++			}
++			return items.sort((a, b) => a.rect.left - b.rect.left);
++		};
++		const left = visible(leftItemsContainer);
++		const right = visible(rightItemsContainer);
++		const rightStart = right.length ? right[0].rect.left : rightItemsContainer.getBoundingClientRect().right;
++		const onRight = x >= rightStart - 4 || (left.length > 0 && x > rightStart - 40 && x > left[left.length - 1].rect.right + 40);
++		const side = onRight ? right : left;
++		let index = side.findIndex(item => x < item.rect.left + item.rect.width / 2);
++		if (index === -1) {
++			index = side.length;
++		}
++		const markerX = index < side.length ? side[index].rect.left : side.length ? side[side.length - 1].rect.right : (onRight ? rightStart : leftItemsContainer.getBoundingClientRect().left);
++		const ids = side.map(item => item.id);
++		ids.splice(index, 0, id);
++		return { left: onRight ? left.map(item => item.id) : ids, right: onRight ? ids : right.map(item => item.id), markerX };
++	}
++
+ 	private updateCompactEntries(): void {
+ 		const entries = this.viewModel.entries;
+ 
+@@ -686,6 +816,12 @@ class StatusbarPart extends Part implements IStatusbarEntryContainer {
+ 	private getContextMenuActions(event: StandardMouseEvent): IAction[] {
+ 		const actions: IAction[] = [];
+ 
++		// The order chosen by dragging items or in the settings
++		const order = this.getItemOrder();
++		if (order.left?.length || order.right?.length) {
++			actions.push(toAction({ id: 'workbench.statusBar.resetItemOrder', label: localize('resetStatusBarItemOrder', "Reset Status Bar Item Order"), run: () => this.configurationService.updateValue(STATUSBAR_ITEM_ORDER, undefined, ConfigurationTarget.USER) }));
++		}
++
+ 		// Provide an action to hide the status bar at last
+ 		actions.push(toAction({ id: ToggleStatusbarVisibilityAction.ID, label: localize('hideStatusBar', "Hide Status Bar"), run: () => this.instantiationService.invokeFunction(accessor => new ToggleStatusbarVisibilityAction().run(accessor)) }));
+ 		actions.push(new Separator());
+diff --git a/src/vs/workbench/browser/workbench.contribution.ts b/src/vs/workbench/browser/workbench.contribution.ts
+index 8e3377ae7bd842d1fa240b28ae452358b35058c5..6b5a439c227c9bb3982bb419d59e5f1c7a33e27f 100644
+--- a/src/vs/workbench/browser/workbench.contribution.ts
++++ b/src/vs/workbench/browser/workbench.contribution.ts
+@@ -623,6 +623,16 @@ const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Con
+ 				'description': localize('openDefaultKeybindings', "Controls whether opening keybinding settings also opens an editor showing all default keybindings."),
+ 				'default': false
+ 			},
++			'workbench.statusBar.itemOrder': {
++				'type': 'object',
++				'properties': {
++					'left': { 'type': 'array', 'items': { 'type': 'string' }, 'description': localize('statusBarItemOrderLeft', "Identifiers of the status bar items to show on the left, in the order they show from left to right.") },
++					'right': { 'type': 'array', 'items': { 'type': 'string' }, 'description': localize('statusBarItemOrderRight', "Identifiers of the status bar items to show on the right, in the order they show from left to right.") },
++				},
++				'additionalProperties': false,
++				'default': {},
++				'markdownDescription': localize('statusBarItemOrder', "Controls where status bar items show. Drag an item in the status bar to move it, on its side or to the other side; the order is saved here. Items that are not listed keep their place. An item's identifier is the `id` of its element, such as `status.editor.selection`."),
++			},
+ 			'workbench.settings.alwaysShowAdvancedSettings': {
+ 				'type': 'boolean',
+ 				'description': localize('alwaysShowAdvancedSettings', "Controls whether advanced settings are always shown in the settings editor without requiring the `@tag:advanced` filter."),
